@@ -62,6 +62,9 @@ export function createTableTool(server: McpServer, client: DataverseClient) {
       description: "Creates a new custom table in Dataverse with the specified configuration. Use this when you need to create a new entity to store business data. Requires a solution context to be set first.",
       inputSchema: {
         displayName: z.string().describe("Display name for the table (e.g., 'Test Table')"),
+        schemaName: z.string().optional().describe("Exact schema name including the publisher prefix, used verbatim with casing and underscores preserved (e.g. 'in2_LoyaltyMember' or 'in2_loyalty_member'). If omitted, the schema name is derived from displayName with spaces and special characters (including underscores) stripped."),
+        logicalName: z.string().optional().describe("Exact logical name (lowercase, may contain underscores). If omitted, it is derived from schemaName (lowercased) when schemaName is given, otherwise from displayName."),
+        primaryNameSchemaName: z.string().optional().describe("Exact schema name for the auto-created primary name column, used verbatim (underscores preserved). If omitted, the legacy derivation is used."),
         description: z.string().optional().describe("Description of the table"),
         ownershipType: z.enum(["UserOwned", "OrganizationOwned"]).default("UserOwned").describe("Ownership type of the table"),
         hasActivities: z.boolean().default(false).describe("Whether the table can have activities"),
@@ -84,16 +87,27 @@ export function createTableTool(server: McpServer, client: DataverseClient) {
           throw new Error('No customization prefix available. Please set a solution context using set_solution_context tool first.');
         }
 
-        // Generate the logical name, schema name, and display collection name
-        const logicalName = generateLogicalName(params.displayName, prefix);
-        const schemaName = generateSchemaName(params.displayName, prefix);
+        // Resolve names: honor explicit overrides verbatim (preserving casing and
+        // underscores), otherwise derive from the display name (legacy behavior).
+        if (params.schemaName && !/^[A-Za-z][A-Za-z0-9_]*$/.test(params.schemaName)) {
+          throw new Error(`Schema name '${params.schemaName}' is invalid. Use only letters, digits and underscores, starting with a letter.`);
+        }
+        const schemaName = params.schemaName ?? generateSchemaName(params.displayName, prefix);
+        const logicalName = params.logicalName
+          ?? (params.schemaName ? params.schemaName.toLowerCase() : generateLogicalName(params.displayName, prefix));
         const displayCollectionName = generateDisplayCollectionName(params.displayName);
-        
+
+        // A custom table's schema name must carry the solution publisher prefix.
+        if (!schemaName.toLowerCase().startsWith(`${prefix.toLowerCase()}_`)) {
+          throw new Error(`Schema name '${schemaName}' must start with the solution publisher prefix '${prefix}_'.`);
+        }
+
         const ownershipTypeValue = params.ownershipType === "UserOwned" ? "UserOwned" : "OrganizationOwned";
-        
+
         // Generate primary name attribute logical name if not provided
         const primaryNameLogicalName = params.primaryNameAttribute || `${logicalName}_name`;
-        const primaryNameSchemaName = generateSchemaName(params.primaryNameAttribute || `${params.displayName} Name`, prefix);
+        const primaryNameSchemaName = params.primaryNameSchemaName
+          ?? generateSchemaName(params.primaryNameAttribute || `${params.displayName} Name`, prefix);
 
         const entityDefinition = {
           "@odata.type": "Microsoft.Dynamics.CRM.EntityMetadata",

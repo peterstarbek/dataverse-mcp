@@ -49,6 +49,8 @@ export function createColumnTool(server: McpServer, client: DataverseClient) {
       inputSchema: {
         entityLogicalName: z.string().describe("Logical name of the table to add the column to"),
         displayName: z.string().describe("Display name for the column (e.g., 'Customer Email')"),
+        schemaName: z.string().optional().describe("Exact schema name including the publisher prefix, used verbatim with casing and underscores preserved (e.g. 'in2_MemberEmail' or 'in2_member_email'). If omitted, the schema name is derived from displayName with spaces and special characters (including underscores) stripped."),
+        logicalName: z.string().optional().describe("Exact logical name (lowercase, may contain underscores). If omitted, it is derived from schemaName (lowercased) when schemaName is given, otherwise from displayName."),
         description: z.string().optional().describe("Description of the column"),
         columnType: z.enum([
           "String", "Integer", "Decimal", "Money", "Boolean", "DateTime",
@@ -92,9 +94,19 @@ export function createColumnTool(server: McpServer, client: DataverseClient) {
           throw new Error('No customization prefix available. Please set a solution context using set_solution_context tool first.');
         }
 
-        // Generate the logical name and schema name
-        const logicalName = generateColumnLogicalName(params.displayName, prefix);
-        const schemaName = generateColumnSchemaName(params.displayName, prefix);
+        // Resolve names: honor explicit overrides verbatim (preserving casing and
+        // underscores), otherwise derive from the display name (legacy behavior).
+        if (params.schemaName && !/^[A-Za-z][A-Za-z0-9_]*$/.test(params.schemaName)) {
+          throw new Error(`Schema name '${params.schemaName}' is invalid. Use only letters, digits and underscores, starting with a letter.`);
+        }
+        const schemaName = params.schemaName ?? generateColumnSchemaName(params.displayName, prefix);
+        const logicalName = params.logicalName
+          ?? (params.schemaName ? params.schemaName.toLowerCase() : generateColumnLogicalName(params.displayName, prefix));
+
+        // A custom column's schema name must carry the solution publisher prefix.
+        if (!schemaName.toLowerCase().startsWith(`${prefix.toLowerCase()}_`)) {
+          throw new Error(`Schema name '${schemaName}' must start with the solution publisher prefix '${prefix}_'.`);
+        }
 
         let attributeDefinition: any = {
           LogicalName: logicalName,
