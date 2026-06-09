@@ -72,7 +72,7 @@ export function createTableTool(server: McpServer, client: DataverseClient) {
         isConnectionsEnabled: z.boolean().default(false).describe("Whether connections are enabled"),
         isMailMergeEnabled: z.boolean().default(false).describe("Whether mail merge is enabled"),
         isDocumentManagementEnabled: z.boolean().default(false).describe("Whether document management is enabled"),
-        primaryNameAttribute: z.string().optional().describe("Logical name of the primary name attribute (will be auto-generated if not provided)"),
+        primaryNameAttribute: z.string().optional().describe("Logical name of the primary name column, used verbatim with underscores preserved (the publisher prefix is added only if missing, e.g. 'consent_label' -> 'in2_consent_label'). Auto-generated from the display name if not provided."),
         primaryNameAutoNumberFormat: z.string().optional().describe("AutoNumber format for the primary name column using placeholders like 'PREFIX-{SEQNUM:4}-{RANDSTRING:3}-{DATETIMEUTC:yyyyMMdd}'. If specified, the primary name column will be created as an AutoNumber column.")
       }
     },
@@ -91,9 +91,24 @@ export function createTableTool(server: McpServer, client: DataverseClient) {
         
         const ownershipTypeValue = params.ownershipType === "UserOwned" ? "UserOwned" : "OrganizationOwned";
         
-        // Generate primary name attribute logical name if not provided
-        const primaryNameLogicalName = params.primaryNameAttribute || `${logicalName}_name`;
-        const primaryNameSchemaName = generateSchemaName(params.primaryNameAttribute || `${params.displayName} Name`, prefix);
+        // Resolve the primary-name column. A provided primaryNameAttribute is a
+        // logical-name token kept verbatim -- the publisher prefix is added only if
+        // missing and underscores are preserved -- instead of being run through
+        // generateSchemaName(), which strips underscores (so "consent_label" became
+        // "in2_consentlabel", with no input able to produce "in2_consent_label"). The
+        // logical name is derived from the schema name so the two always agree, since
+        // Dataverse derives an attribute's logical name from its schema name.
+        let primaryNameLogicalName: string;
+        let primaryNameSchemaName: string;
+        if (params.primaryNameAttribute) {
+          primaryNameSchemaName = params.primaryNameAttribute.toLowerCase().startsWith(`${prefix.toLowerCase()}_`)
+            ? params.primaryNameAttribute
+            : `${prefix}_${params.primaryNameAttribute}`;
+          primaryNameLogicalName = primaryNameSchemaName.toLowerCase();
+        } else {
+          primaryNameLogicalName = `${logicalName}_name`;
+          primaryNameSchemaName = generateSchemaName(`${params.displayName} Name`, prefix);
+        }
 
         const entityDefinition = {
           "@odata.type": "Microsoft.Dynamics.CRM.EntityMetadata",
